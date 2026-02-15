@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>ELQT Swap Station</title>
+<!-- ethers.js -->
+<script src="https://cdn.jsdelivr.net/npm/ethers@5.7.2/dist/ethers.umd.min.js"></script>
+<style>
+  /* حافظت على الستايل الأصلي كما طلبت */
+  body { background: #161b22; font-family: Orbitron, sans-serif; color: white; display:flex; justify-content:center; padding:20px; margin:0; }
+  .trade-container { background: rgb(22,27,34); border-radius:20px; border:1px solid rgb(243,186,47); box-shadow: rgba(0,0,0,0.5) 0 10px 30px; max-width:480px; width:100%; padding:25px; position:relative; }
+  .w-choice { background:#0d1117; color:#fff; border:1px solid #333; padding:12px; border-radius:10px; cursor:pointer; text-align:left; font-size:13px; margin-bottom:5px; width:100%; transition:0.15s; }
+  .w-choice:hover { border-color:#f3ba2f; color:#f3ba2f; background:#1c2128; }
+  button { cursor:pointer; }
+  .fadeNote { animation: fadeInOut 3s ease-in-out; }
+  @keyframes fadeInOut { 0%{opacity:0} 10%{opacity:1} 90%{opacity:1} 100%{opacity:0} }
+  input, select { background: transparent; color: white; border: none; outline: none; }
+  select { background: rgb(28,33,40); border-radius:8px; border:1px solid #444; padding:8px; color:#f3ba2f; width:100%; }
+</style>
+</head>
+<body>
+  <div class="trade-container" id="trade">
+    <div id="settingsModal" style="background: rgb(28,33,40); border-radius:12px; border:1px solid #f3ba2f; display:none; padding:15px; position:absolute; right:25px; top:65px; width:220px; z-index:1001;">
+      <div style="border-bottom:1px solid #333; color:#f3ba2f; font-size:11px; margin-bottom:10px; padding-bottom:5px;">Transaction Settings</div>
+      <div style="display:flex; gap:5px;">
+        <button onclick="setSlip(0.1)" style="flex:1; padding:5px; font-size:9px;">0.1%</button>
+        <button onclick="setSlip(0.5)" style="flex:1; padding:5px; font-size:9px; background:#f3ba2f; color:black; border:none;">0.5%</button>
+        <button onclick="setSlip(1.0)" style="flex:1; padding:5px; font-size:9px;">1.0%</button>
+      </div>
+    </div>
+
+    <div id="walletModal" style="align-items:center; background:rgba(0,0,0,0.95); display:none; height:100%; justify-content:center; left:0; position:fixed; top:0; width:100%; z-index:2000;">
+      <div style="background: rgb(28,33,40); border-radius:20px; border:1px solid #f3ba2f; max-height:85vh; overflow-y:auto; padding:25px; width:360px;">
+        <div style="display:flex; justify-content:space-between; margin-bottom:20px;">
+          <strong style="color:#f3ba2f; letter-spacing:1px;">CONNECT WALLET</strong>
+          <span onclick="closeWallets()" style="color:#8b949e; cursor:pointer; font-size:24px;">×</span>
+        </div>
+        <div style="display:grid; gap:8px;">
+          <!-- هنا نستخدم زر الربط الحقيقي مع MetaMask (WalletConnect يتطلب مكتبة إضافية) -->
+          <button class="w-choice" onclick="connectMetaMask()">MetaMask</button>
+          <button class="w-choice" onclick="connectWalletConnect()" title="Optional: requires extra setup">WalletConnect (اختياري)</button>
+          <button class="w-choice" onclick="closeWallets()">إلغاء</button>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex; justify-content:space-between; margin-bottom:20px;">
+      <span style="color:white; font-size:14px; font-weight:bold;">ELQT SWAP STATION</span>
+      <div onclick="toggleSettings()" style="color:#f3ba2f; cursor:pointer; font-size:11px;">Settings</div>
+    </div>
+
+    <div style="display:flex; background:#0d1117; border-radius:12px; padding:4px; margin-bottom:15px; border:1px solid #333;">
+      <button id="buyTab" onclick="setMode('buy')" style="flex:1; background:#f3ba2f; color:black; border:none; border-radius:8px; padding:10px; font-size:12px; font-weight:bold;">BUY ELQT</button>
+      <button id="sellTab" onclick="setMode('sell')" style="flex:1; background:transparent; color:#8b949e; border:none; border-radius:8px; padding:10px; font-size:12px; font-weight:bold;">SELL ELQT</button>
+    </div>
+
+    <div style="background: rgb(13,17,23); border-radius:12px; border:1px solid #333; margin-bottom:10px; padding:15px;">
+      <div style="display:flex; justify-content:space-between; color:#8b949e; font-size:10px; margin-bottom:8px;">
+        <span id="topLabel">From (You Pay)</span>
+        <span id="balDisplay" style="color:#f3ba2f;">Balance: 0.00</span>
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <input id="mainInput" type="number" placeholder="0.0" style="width:45%; font-size:18px; color:white; background:transparent; border:none; outline:none;" />
+        <div id="topAssetContainer" style="width:50%;">
+          <select id="tokenSource" style="width:100%; font-size:11px; padding:8px;">
+            <optgroup label="Main Assets">
+              <option value="BNB">BNB</option>
+              <option value="USDT">USDT</option>
+              <option value="USDC">USDC</option>
+              <option value="BUSD">BUSD</option>
+              <option value="BTCB">BTC</option>
+              <option value="ETH">ETH</option>
+            </optgroup>
+            <optgroup label="Popular Bags">
+              <option value="XRP">XRP</option>
+              <option value="ADA">ADA</option>
+              <option value="SOL">SOL</option>
+              <option value="DOT">DOT</option>
+              <option value="TRX">TRX</option>
+              <option value="LTC">LTC</option>
+              <option value="MATIC">MATIC</option>
+            </optgroup>
+            <optgroup label="Meme & Trends">
+              <option value="PEPE">PEPE</option>
+              <option value="FLOKI">FLOKI</option>
+              <option value="SHIB">SHIB</option>
+              <option value="DOGE">DOGE</option>
+            </optgroup>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div style="margin:-18px 0; position:relative; text-align:center; z-index:2;">
+      <div style="background:rgb(22,27,34); border-radius:10px; border:4px solid #0d1117; color:#f3ba2f; display:inline-block; font-size:20px; height:36px; line-height:28px; width:36px; cursor:pointer;">⇅</div>
+    </div>
+
+    <div style="background: rgb(13,17,23); border-radius:12px; border:1px solid #333; margin-top:10px; padding:15px;">
+      <div style="display:flex; justify-content:space-between; color:#8b949e; font-size:10px; margin-bottom:8px;">
+        <span id="bottomLabel">To (Get ELQT)</span>
+        <span style="color:#00ffcc;">Market Rate</span>
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <div id="toAmount" style="color:#00ffcc; font-size:20px; font-weight:bold;">0.00</div>
+        <div id="bottomAssetContainer" style="width:50%; display:flex; justify-content:flex-end;">
+          <div id="elqtBottom" style="display:flex; align-items:center; background:#1c2128; border-radius:20px; border:1px solid #f3ba2f; padding:5px 12px; gap:8px;">
+            <img src="https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgcGk5-2ajw_NSx3afHLU21wz2NNeW1OusPoI9KGAg35_ZPENvTyxwY7hs4YeIuytqp6AmdfUNuTjzrYJrliddeHWaJg7Wyn2JdmsCIHbGcOB5MNypjBdTHtddUW7DqSVqwae7YyTtxvCue0PN-pRrZSj8fwbgfjOJDTQAawu7ItThmQg/s1600/ELQT_logo_transparent_200x200.png" style="height:18px;width:18px;">
+            <span style="color:white; font-size:13px; font-weight:bold;">ELQT</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <button id="mainBtn" onclick="openWallets()" style="background:linear-gradient(90deg,#f3ba2f,#ffd66b); border-radius:12px; border:none; padding:16px; width:100%; color:black; font-weight:bold;">CONNECT WALLET</button>
+
+    <div id="addTokenContainer" style="display:none; margin-top:15px; text-align:center;">
+      <button id="addTokenBtn" onclick="addELQTToWallet()" style="background:rgba(243,186,47,0.1); border:1px dashed #f3ba2f; color:#f3ba2f; border-radius:8px; padding:10px; width:100%;">Add ELQT to Wallet</button>
+    </div>
+  </div>
+
+<script>
+/* ---------------------------
+   CONFIG: عناوين العقود و decimals
+   عدّل هنا إذا أردت دعم عملات/عقود أخرى
+   --------------------------- */
+const ELQT_ADDRESS = "0x2785a334d1C5583eB9B070C728F63030f7133f24";
+
+// خرائط العقود (BEP20/ERC20 على BSC) - أضف أو عدّل إن لزم
+const CONTRACTS = {
+  ELQT: ELQT_ADDRESS,
+  USDT: "0x55d398326f99059fF775485246999027B3197955",
+  BNB: "0x0000000000000000000000000000000000000000", // native
+  BTCB: "0x7130d2A12B9BCbFAe4f2634d864A1Ee1Ce3Ead9c",
+  ETH: "0x2170Ed0880ac9A755fd29B2688956BD959F933F8",
+  BUSD: "0xe9e7cea3dedca5984780bafc599bd69add087d56",
+  USDC: "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d",
+  // ... أضف أي عقد آخر تحتاجه
+};
+
+// عدد الكسور لكل توكن (decimals)
+const DECIMALS = {
+  USDT: 18, // إذا شبّهت BSC USDT على بعض القوائم هو 18 أو 6؛ عدّل حسب العقد الفعلي إذا لزم
+  USDC: 18,
+  BUSD: 18,
+  BNB: 18,
+  BTCB: 18,
+  ETH: 18,
+  ELQT: 18,
+  TRX: 6,
+  DOGE: 8,
+  SHIB: 18
+};
+
+/* ---------------------------
+   أسعار محلية تبدأ افتراضياً ثم يتم تحديثها من Binance
+   --------------------------- */
+let rates = { USDT: 1, BNB: 0, BTCB: 0, ETH: 0, BUSD: 1, USDC:1, XRP:0.6, ADA:0.5, SOL:100, TRX:0.1, PEPE:0.000001, DOGE:0.1, SHIB:0.00001 };
+const elqtPrice = 0.0001; // سعر ELQT افتراضي (يمكن تعديله ديناميكياً)
+
+/* ---------------------------
+   حالة التطبيق
+   --------------------------- */
+let provider = null;
+let signer = null;
+let userAddress = "";
+
+/* ---------------------------
+   UI helpers
+   --------------------------- */
+function showNotification(msg, bg="#f3ba2f") {
+  const n = document.createElement('div');
+  n.innerText = msg;
+  n.style.position = 'fixed'; n.style.bottom = '20px'; n.style.left = '50%';
+  n.style.transform = 'translateX(-50%)';
+  n.style.background = bg; n.style.color = '#000'; n.style.padding = '10px 16px';
+  n.style.borderRadius = '10px'; n.style.zIndex = 9999; n.className = 'fadeNote';
+  document.body.appendChild(n); setTimeout(()=> n.remove(), 3000);
+}
+
+/* ---------------------------
+   Connect MetaMask (حقيقي)
+   --------------------------- */
+async function connectMetaMask(){
+  if (!window.ethereum) {
+    showNotification("يرجى تثبيت MetaMask أولاً", "#ffcc00");
+    return;
+  }
+  try {
+    provider = new ethers.providers.Web3Provider(window.ethereum, "any");
+    // طلب أذونات
+    await provider.send("eth_requestAccounts", []);
+    signer = provider.getSigner();
+    userAddress = await signer.getAddress();
+    updateUIOnConnect();
+    await updateBalanceDisplay();
+    closeWallets();
+    showNotification("✅ متصل بـ MetaMask");
+    // كشف: حاول إضافة ELQT تلقائياً - سيتم تخزين حالة النجاح في localStorage
+    tryAddELQTOnce();
+  } catch (err) {
+    console.error(err);
+    showNotification("فشل الاتصال بالمحفظة", "#ffcc00");
+  }
+}
+
+/* ---------------------------
+   محاولة إضافة ELQT مرة واحدة
+   --------------------------- */
+async function tryAddELQTOnce() {
+  if (!window.ethereum) return;
+  if (localStorage.getItem("ELQT_ADDED") === "true") return;
+  try {
+    const added = await window.ethereum.request({
+      method: 'wallet_watchAsset',
+      params: {
+        type: 'ERC20',
+        options: {
+          address: ELQT_ADDRESS,
+          symbol: 'ELQT',
+          decimals: DECIMALS.ELQT || 18,
+          image: 'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgcGk5-2ajw_NSx3afHLU21wz2NNeW1OusPoI9KGAg35_ZPENvTyxwY7hs4YeIuytqp6AmdfUNuTjzrYJrliddeHWaJg7Wyn2JdmsCIHbGcOB5MNypjBdTHtddUW7DqSVqwae7YyTtxvCue0PN-pRrZSj8fwbgfjOJDTQAawu7ItThmQg/s1600/ELQT_logo_transparent_200x200.png'
+        }
+      }
+    });
+    if (added) {
+      localStorage.setItem("ELQT_ADDED","true");
+      showNotification("✅ ELQT token added successfully!");
+    }
+  } catch(e) {
+    console.error("add token error:", e);
+  }
+}
+
+/* ---------------------------
+   Add ELQT manual button (fallback)
+   --------------------------- */
+async function addELQTToWallet(){
+  if (!window.ethereum) { showNotification("MetaMask غير متوفر", "#ffcc00"); return; }
+  try {
+    const added = await window.ethereum.request({
+      method: 'wallet_watchAsset',
+      params: {
+        type: 'ERC20',
+        options: {
+          address: ELQT_ADDRESS,
+          symbol: 'ELQT',
+          decimals: DECIMALS.ELQT || 18,
+          image: 'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgcGk5-2ajw_NSx3afHLU21wz2NNeW1OusPoI9KGAg35_ZPENvTyxwY7hs4YeIuytqp6AmdfUNuTjzrYJrliddeHWaJg7Wyn2JdmsCIHbGcOB5MNypjBdTHtddUW7DqSVqwae7YyTtxvCue0PN-pRrZSj8fwbgfjOJDTQAawu7ItThmQg/s1600/ELQT_logo_transparent_200x200.png'
+        }
+      }
+    });
+    if (added) {
+      localStorage.setItem("ELQT_ADDED","true");
+      showNotification("✅ ELQT added to wallet");
+    } else showNotification("إضافة ELQT ألغيت");
+  } catch(e) {
+    console.error(e);
+    showNotification("خطأ أثناء إضافة ELQT", "#ffcc00");
+  }
+}
+
+/* ---------------------------
+   Update UI after successful connect
+   --------------------------- */
+function updateUIOnConnect(){
+  const btn = document.getElementById('mainBtn');
+  btn.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center; width:100%;"><span>SWAP NOW</span><span onclick="logout(event)" style="background:#ff4d4d; color:white; padding:4px 8px; border-radius:6px; font-size:10px; cursor:pointer;">LOGOUT</span></div>`;
+  btn.style.background = "#00ffcc";
+  document.getElementById('addTokenContainer').style.display = 'block';
+  document.getElementById('addTokenBtn').style.display = 'block';
+}
+
+/* ---------------------------
+   Logout
+   --------------------------- */
+function logout(e){
+  e.stopPropagation();
+  // لا تحذف إعدادات المستخدم إن أردت الاحتفاظ بها (نمسح العرض فقط)
+  userAddress = "";
+  provider = null;
+  signer = null;
+  location.reload();
+}
+
+/* ---------------------------
+   Get token balance (ERC20)
+   --------------------------- */
+async function getERC20Balance(tokenAddress, address, decimals=18){
+  try {
+    if (tokenAddress === CONTRACTS.BNB || tokenAddress === "0x0000000000000000000000000000000000000000") {
+      // native BNB
+      const b = await provider.getBalance(address);
+      return parseFloat(ethers.utils.formatEther(b));
+    } else {
+      const abi = ["function balanceOf(address) view returns (uint256)"];
+      const contract = new ethers.Contract(tokenAddress, abi, provider);
+      const bal = await contract.balanceOf(address);
+      return parseFloat(ethers.utils.formatUnits(bal, decimals));
+    }
+  } catch(e) {
+    console.error("balance error", e);
+    return 0;
+  }
+}
+
+/* ---------------------------
+   Update balance displayed
+   --------------------------- */
+async function updateBalanceDisplay(){
+  if (!userAddress) { document.getElementById('balDisplay').innerText = "Balance: 0.00"; return; }
+  const selected = (currentMode === 'sell') ? 'ELQT' : document.getElementById('tokenSource').value;
+  const addr = CONTRACTS[selected] || CONTRACTS[selected.toUpperCase()];
+  const dec = DECIMALS[selected] || 18;
+  let bal = 0;
+  try {
+    if (selected === 'BNB') {
+      const b = await provider.getBalance(userAddress);
+      bal = parseFloat(ethers.utils.formatEther(b));
+    } else {
+      const contractAddress = CONTRACTS[selected] || null;
+      if (contractAddress) bal = await getERC20Balance(contractAddress, userAddress, dec);
+    }
+  } catch (e) { console.error(e); bal = 0; }
+  document.getElementById('balDisplay').innerText = "Balance: " + Number(bal).toFixed(6) + " " + selected;
+}
+
+/* ---------------------------
+   Swap calculation (local math using rates)
+   --------------------------- */
+function calculateSwap(){
+  const val = parseFloat(document.getElementById('mainInput').value) || 0;
+  const asset = (currentMode === 'buy') ? document.getElementById('tokenSource').value : (document.getElementById('tokenTarget') ? document.getElementById('tokenTarget').value : 'USDT');
+  const assetPrice = rates[asset] || 0.1;
+  if (val > 0) {
+    if (currentMode === 'buy') {
+      const res = (val * assetPrice) / elqtPrice;
+      document.getElementById('toAmount').innerText = Number(res).toLocaleString(undefined, {maximumFractionDigits: 6});
+    } else {
+      const res = (val * elqtPrice) / assetPrice;
+      document.getElementById('toAmount').innerText = Number(res).toLocaleString(undefined, {maximumFractionDigits: 6});
+    }
+  } else {
+    document.getElementById('toAmount').innerText = "0.00";
+  }
+}
+
+/* ---------------------------
+   Fetch prices from Binance (every 30s)
+   --------------------------- */
+async function fetchPrices(){
+  try{
+    const res = await fetch('https://api.binance.com/api/v3/ticker/price');
+    const data = await res.json();
+    data.forEach(item=>{
+      const sym = item.symbol.replace("USDT","");
+      if (rates.hasOwnProperty(sym)) rates[sym] = parseFloat(item.price);
+    });
+    calculateSwap();
+  } catch(e) {
+    console.warn("fetchPrices error", e);
+  }
+}
+
+/* ---------------------------
+   Simple WalletConnect placeholder
+   (to fully support WalletConnect you must include its library and RPCs)
+   --------------------------- */
+function connectWalletConnect(){
+  showNotification("WalletConnect يتطلب إعداد إضافي (ليس محمّل هنا)", "#ffcc00");
+  // يمكنك إضافة مكتبة @walletconnect/web3-provider هنا لاحقاً
+}
+
+/* ---------------------------
+   UI helpers: open/close modal, settings toggle
+   --------------------------- */
+function openWallets(){ document.getElementById('walletModal').style.display = 'flex'; }
+function closeWallets(){ document.getElementById('walletModal').style.display = 'none'; }
+function toggleSettings(){ const s = document.getElementById('settingsModal'); s.style.display = (s.style.display==='none' ? 'block' : 'none'); }
+function setSlip(v){ showNotification("Slippage set to " + v + "%"); }
+
+/* ---------------------------
+   Events init
+   --------------------------- */
+document.getElementById('mainInput').addEventListener('input', calculateSwap);
+document.getElementById('tokenSource').addEventListener('change', () => { calculateSwap(); if (provider) updateBalanceDisplay(); });
+
+setMode('buy'); // وضع افتراضي
+fetchPrices();
+setInterval(fetchPrices, 30000);
+</script>
+</body>
+</html>
